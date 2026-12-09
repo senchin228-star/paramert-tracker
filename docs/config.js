@@ -1,6 +1,4 @@
-// Вставь сюда свой Google OAuth Client ID (из Google Cloud Console),
-// когда будешь публиковать сайт на GitHub Pages / Vercel.
-// Если оставить пустым, его можно будет ввести прямо на сайте в окне входа.
+// Google OAuth Client ID для входа через Google и синхронизации с Google Drive
 window.APP_CONFIG = {
-  GOOGLE_CLIENT_ID: "",
+  GOOGLE_CLIENT_ID: "655255216718-fsvgqupgg9nntop5clsm3saq4i3tpf5c.apps.googleusercontent.com",
 };
