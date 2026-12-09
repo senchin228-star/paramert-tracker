@@ -654,9 +654,11 @@ class TrackerHandler(BaseHTTPRequestHandler):
         if path == "/api/export":
             with get_connection() as conn:
                 rows = conn.execute("SELECT * FROM problems ORDER BY solved_date DESC, id DESC").fetchall()
+                streak_rows = conn.execute("SELECT day_date FROM streak_days ORDER BY day_date DESC").fetchall()
             payload = {
                 "exported_at": datetime.now().isoformat(timespec="seconds"),
                 "problems": [row_to_dict(r) for r in rows],
+                "streak_days": [r["day_date"] for r in streak_rows],
             }
             body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
             self.send_response(HTTPStatus.OK)
