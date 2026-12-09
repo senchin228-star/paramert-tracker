@@ -115,6 +115,37 @@ let tokenClient = null;
 let driveDbFileId = null;
 let userEmail = "";
 
+const TOKEN_KEY = "ege_google_token";
+const EXP_KEY = "ege_google_token_exp";
+const EMAIL_KEY = "ege_google_email";
+
+export function restoreGoogleSession() {
+  const savedToken = localStorage.getItem(TOKEN_KEY) || "";
+  const exp = Number(localStorage.getItem(EXP_KEY) || "0");
+  const savedEmail = localStorage.getItem(EMAIL_KEY) || "";
+  if (savedToken && exp > Date.now()) {
+    accessToken = savedToken;
+    userEmail = savedEmail;
+    return true;
+  }
+  accessToken = "";
+  userEmail = savedEmail;
+  return false;
+}
+
+function saveGoogleSession(token, expiresInSec, email) {
+  const exp = Date.now() + Math.max(60, Number(expiresInSec || 3500) - 60) * 1000;
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(EXP_KEY, String(exp));
+  if (email) localStorage.setItem(EMAIL_KEY, email);
+}
+
+function clearGoogleSession() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(EXP_KEY);
+  localStorage.removeItem(EMAIL_KEY);
+}
+
 export function isDriveConnected() {
   return Boolean(accessToken);
 }
@@ -152,6 +183,10 @@ export function signInWithGoogle(clientId) {
           return;
         }
         accessToken = resp.access_token || "";
+        if (!accessToken) {
+          reject(new Error("Не удалось получить токен Google."));
+          return;
+        }
         try {
           const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -163,7 +198,17 @@ export function signInWithGoogle(clientId) {
         } catch {
           userEmail = "";
         }
+        saveGoogleSession(accessToken, resp.expires_in, userEmail);
         resolve(accessToken);
+      },
+      error_callback: (err) => {
+        const msg =
+          err?.type === "popup_closed"
+            ? "Окно входа Google было закрыто."
+            : err?.type === "popup_failed_to_open"
+              ? "Браузер заблокировал всплывающее окно Google."
+              : `Ошибка входа Google (${err?.type || "unknown"}).`;
+        reject(new Error(msg));
       },
     });
     tokenClient.requestAccessToken({ prompt: "select_account" });
@@ -177,6 +222,7 @@ export function signOutGoogle() {
   accessToken = "";
   userEmail = "";
   driveDbFileId = null;
+  clearGoogleSession();
 }
 
 async function driveFetch(url, options = {}) {
@@ -190,6 +236,8 @@ async function driveFetch(url, options = {}) {
   });
   if (res.status === 401) {
     accessToken = "";
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(EXP_KEY);
     throw new Error("Сессия Google истекла. Нажми «Войти через Google» ещё раз.");
   }
   if (!res.ok) {

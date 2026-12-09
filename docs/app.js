@@ -8,6 +8,7 @@ import {
   loadLocalData,
   pullFromDrive,
   pushToDrive,
+  restoreGoogleSession,
   saveLocalData,
   saveLocalImage,
   setSavedClientId,
@@ -1388,7 +1389,29 @@ window.addEventListener("load", setupEgeMathKeyboard);
   els.customBaseUrlInput.value = ai.customBaseUrl;
   els.customModelInput.value = ai.customModel;
   updateProviderFields();
-  updateDriveButton();
+
   state.db = await loadLocalData();
+  const restored = restoreGoogleSession();
+  updateDriveButton();
   switchTask(18);
+
+  if (restored) {
+    try {
+      setSyncStatus("☁️ Синхронизирую с Google Drive...");
+      const remote = await pullFromDrive();
+      state.db = mergeDatabases(state.db, remote);
+      await uploadPendingLocalImages();
+      await saveLocalData(state.db);
+      await pushToDrive(state.db);
+      setSyncStatus(
+        `☁️ Синхронизировано с Google Drive (${new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })})`
+      );
+      renderAll();
+    } catch (err) {
+      updateDriveButton();
+      setSyncStatus(`⚠️ ${err.message}`);
+    }
+  } else if (getConnectedEmail()) {
+    setSyncStatus(`☁️ Сессия для ${getConnectedEmail()} истекла — нажми «Войти через Google» для синхронизации.`);
+  }
 })();

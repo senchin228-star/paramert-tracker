@@ -1018,8 +1018,14 @@ math-field.math-field-box:focus-within {
 }
 
 .drive-sync-status {
-  font-size: 12px;
-  color: var(--text-muted);
+  display: inline-block;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 12px;
+  margin: -10px 0 14px;
 }
 
 .condition-img-bar {
