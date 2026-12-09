@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Параметры — Трекер решений</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathlive/dist/mathlive.min.js"></script>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-left">
+        <div class="logo" id="logoBadge">f(x, a)</div>
+        <div>
+          <h1 id="pageTitle">Трекер задач с параметрами</h1>
+          <p class="subtitle" id="pageSubtitle">Учёт решённых задач, дат, методов и идей · подготовка к ЕГЭ №18</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="themeToggle" class="btn btn-ghost" type="button" title="Переключить тему">🌙 Тема</button>
+        <a href="/api/export" class="btn btn-ghost" title="Скачать резервную копию в JSON">⬇ Экспорт</a>
+        <button id="photoBtn" class="btn btn-ghost" type="button" title="Распознать задачу со скриншота (или просто нажми Ctrl+V на странице)">📷 По фото</button>
+        <button id="addBtn" class="btn btn-primary" type="button">+ Добавить задачу</button>
+      </div>
+    </header>
+
+    <nav class="section-tabs" aria-label="Задания 2 части ЕГЭ">
+      <button type="button" class="section-tab active" data-task="18">📐 Параметры (№18)</button>
+      <button type="button" class="section-tab" data-task="13">📈 Уравнения (№13)</button>
+      <button type="button" class="section-tab" data-task="14">🧊 Стереометрия (№14)</button>
+      <button type="button" class="section-tab" data-task="15">⚖️ Неравенства (№15)</button>
+      <button type="button" class="section-tab" data-task="16">💰 Экономическая (№16)</button>
+      <button type="button" class="section-tab" data-task="17">📏 Планиметрия (№17)</button>
+      <button type="button" class="section-tab" data-task="19">🔢 Теория чисел (№19)</button>
+    </nav>
+
+    <section class="stats-grid" aria-label="Статистика">
+      <div class="stat-card">
+        <span class="stat-label">Всего в базе</span>
+        <span class="stat-value" id="statTotal">0</span>
+      </div>
+      <div class="stat-card accent-green">
+        <span class="stat-label">Решено сам</span>
+        <span class="stat-value" id="statSolved">0</span>
+      </div>
+      <div class="stat-card accent-blue">
+        <span class="stat-label">За 7 дней</span>
+        <span class="stat-value" id="statWeek">0</span>
+      </div>
+      <div class="stat-card accent-amber">
+        <span class="stat-label">Серия дней</span>
+        <span class="stat-value" id="statStreak">0</span>
+      </div>
+    </section>
+
+    <section class="methods-panel" id="methodsPanel">
+      <div class="methods-header">
+        <span>По методам решения</span>
+        <button id="clearMethodFilter" class="link-btn hidden" type="button">Сбросить фильтр</button>
+      </div>
+      <div class="methods-chips" id="methodsChips"></div>
+    </section>
+
+    <section class="toolbar">
+      <div class="search-wrap">
+        <input
+          type="search"
+          id="searchInput"
+          placeholder="Поиск по названию, условию, ответу или заметкам..."
+        />
+      </div>
+      <div class="filters-wrap">
+        <select id="statusFilter" aria-label="Фильтр по статусу">
+          <option value="">Все статусы</option>
+          <option value="solved">✅ Решено сам</option>
+          <option value="with_hint">💡 С подсказкой</option>
+          <option value="in_progress">⏳ В процессе</option>
+          <option value="to_review">🔁 Разобрать позже</option>
+        </select>
+        <select id="methodFilter" aria-label="Фильтр по методу">
+          <option value="">Все методы</option>
+          <option value="Аналитический">Аналитический</option>
+          <option value="Графический (xOa)">Графический (xOa)</option>
+          <option value="Графический (xOy)">Графический (xOy)</option>
+          <option value="Симметрия / инвариантность">Симметрия / инвариантность</option>
+          <option value="Монотонность / производная">Монотонность / производная</option>
+          <option value="Квадратичная функция">Квадратичная функция</option>
+          <option value="Модули">Модули</option>
+          <option value="Другое">Другое</option>
+        </select>
+        <select id="sortSelect" aria-label="Сортировка">
+          <option value="date_desc">Сначала новые</option>
+          <option value="date_asc">Сначала старые</option>
+          <option value="diff_desc">Сначала сложные</option>
+          <option value="diff_asc">Сначала лёгкие</option>
+        </select>
+      </div>
+    </section>
+
+    <main id="problemsList" class="problems-list"></main>
+
+    <div id="emptyState" class="empty-state hidden">
+      <div class="empty-icon">📐</div>
+      <h2>Пока нет сохранённых задач</h2>
+      <p>Добавьте свой первый параметр или загрузите пару примеров, чтобы посмотреть, как всё устроено.</p>
+      <div class="empty-actions">
+        <button id="emptyAddBtn" class="btn btn-primary" type="button">+ Добавить задачу</button>
+        <button id="demoBtn" class="btn btn-ghost" type="button">Загрузить 3 примера</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модальное окно добавления / редактирования -->
+  <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="modalTitle">Новая задача</h2>
+        <button id="closeModalBtn" class="icon-btn" type="button" aria-label="Закрыть">✕</button>
+      </div>
+      <form id="problemForm" class="modal-form">
+        <input type="hidden" id="problemId" />
+
+        <div id="photoDropzone" class="photo-dropzone" tabindex="0">
+          <input type="file" id="photoFileInput" accept="image/*" class="hidden" />
+          <div class="dropzone-main">
+            <span class="dropzone-icon">📷</span>
+            <div>
+              <strong>Вставь скриншот (Ctrl+V), перетащи сюда или выбери файл</strong>
+              <div class="dropzone-sub" id="dropzoneStatus">ИИ распознает номер, источник, условие и формулы прямо в поля ниже</div>
+            </div>
+            <div class="dropzone-btns">
+              <button type="button" id="choosePhotoBtn" class="btn btn-ghost btn-sm">Выбрать фото</button>
+              <button type="button" id="toggleApiKeyBtn" class="btn btn-ghost btn-sm" title="Настроить Gemini API-ключ">🔑</button>
+            </div>
+          </div>
+          <div id="apiKeyBox" class="api-key-box hidden">
+            <div class="api-key-row">
+              <select id="aiProviderSelect" aria-label="Провайдер нейросети">
+                <option value="gemini">Google AI Studio (Gemini)</option>
+                <option value="openai">OpenAI (ChatGPT / GPT-4o-mini)</option>
+                <option value="openrouter">OpenRouter (разные модели)</option>
+                <option value="anthropic">Anthropic (Claude)</option>
+                <option value="custom">Свой OpenAI-совместимый (ProxyAPI, Groq, Ollama...)</option>
+              </select>
+            </div>
+            <div class="api-key-row">
+              <input type="password" id="apiKeyInput" placeholder="Вставь API-ключ выбранного сервиса..." />
+              <button type="button" id="saveApiKeyBtn" class="btn btn-primary btn-sm">Сохранить</button>
+            </div>
+            <div id="customEndpointFields" class="api-key-custom hidden">
+              <input type="url" id="customBaseUrlInput" placeholder="Base URL (например: https://api.groq.com/openai/v1)" />
+              <input type="text" id="customModelInput" placeholder="Модель (необязательно, например: gpt-4o-mini)" />
+            </div>
+            <small class="api-key-hint" id="apiKeyHint">
+              Ключ сохраняется только локально на твоём компьютере (в <code>config.json</code>).
+            </small>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="taskNumberInput">Номер задания (ЕГЭ)</label>
+            <select id="taskNumberInput">
+              <option value="18">№18 · Параметры</option>
+              <option value="13">№13 · Уравнения</option>
+              <option value="14">№14 · Стереометрия</option>
+              <option value="15">№15 · Неравенства</option>
+              <option value="16">№16 · Экономическая</option>
+              <option value="17">№17 · Планиметрия</option>
+              <option value="19">№19 · Теория чисел</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="titleInput">Название или краткая тема *</label>
+            <input type="text" id="titleInput" required placeholder="Например: №18 ЕГЭ, уравнение с модулем и параметром" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="solvedDateInput">Дата решения *</label>
+            <input type="date" id="solvedDateInput" required />
+          </div>
+          <div class="form-group">
+            <label for="statusInput">Статус</label>
+            <select id="statusInput">
+              <option value="solved">✅ Решено сам</option>
+              <option value="with_hint">💡 Решено с подсказкой</option>
+              <option value="in_progress">⏳ В процессе</option>
+              <option value="to_review">🔁 Разобрать позже</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="difficultyInput">Сложность (1–5)</label>
+          <select id="difficultyInput">
+            <option value="1">★☆☆☆☆ (1 — разминка)</option>
+            <option value="2">★★☆☆☆ (2 — базовая)</option>
+            <option value="3" selected>★★★☆☆ (3 — уровень ЕГЭ)</option>
+            <option value="4">★★★★☆ (4 — сложная)</option>
+            <option value="5">★★★★★ (5 — гроб / олимпиадная)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Способы решения (можно выбрать несколько)</label>
+          <div id="methodPicker" class="method-picker"></div>
+        </div>
+
+        <div class="form-group">
+          <label for="sourceInput">Источник</label>
+          <input type="text" id="sourceInput" placeholder="РешуЕГЭ, ФИПИ, Ященко, Ларин, Школково..." />
+          <div class="quick-tags" id="sourceQuickTags">
+            <button type="button" class="tag-btn" data-source="РешуЕГЭ">РешуЕГЭ</button>
+            <button type="button" class="tag-btn" data-source="ФИПИ">ФИПИ</button>
+            <button type="button" class="tag-btn" data-source="Ященко">Ященко</button>
+            <button type="button" class="tag-btn" data-source="Ларин">Ларин</button>
+            <button type="button" class="tag-btn" data-source="Школково">Школково</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="conditionInput">Условие задачи</label>
+          <textarea id="conditionInput" rows="3" placeholder="Запишите условие или вставьте текст задачи..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label>Ответ (нажми на поле, чтобы открыть мат. клавиатуру)</label>
+            <div class="label-actions">
+              <button type="button" id="addAnswerLineBtn" class="link-btn">+ Новая строка</button>
+            </div>
+          </div>
+          <div id="answerLines" class="answer-lines"></div>
+          <textarea id="answerInput" class="hidden" rows="2"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="notesInput">Идея решения / заметки / на что обратить внимание</label>
+          <textarea id="notesInput" rows="3" placeholder="Что помогло решить? Какие граничные случаи легко забыть?"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>Фото решения (можно несколько страниц · показываются только при открытии задачи)</label>
+          <div id="solutionUploadBox" class="solution-upload-box">
+            <input type="file" id="solutionFileInput" accept="image/*" multiple class="hidden" />
+            <div class="solution-upload-row">
+              <button type="button" id="chooseSolutionBtn" class="btn btn-ghost btn-sm">📎 Прикрепить фото</button>
+              <span id="solutionUploadStatus" class="dropzone-sub">Можно выбрать или перетащить сразу несколько фото</span>
+            </div>
+            <div id="solutionPreviewsGrid" class="solution-previews-grid hidden"></div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="linkInput">Ссылка на задачу (необязательно)</label>
+          <input type="url" id="linkInput" placeholder="https://..." />
+        </div>
+
+        <div id="formError" class="form-error hidden"></div>
+
+        <div class="modal-footer">
+          <button id="cancelModalBtn" class="btn btn-ghost" type="button">Отмена</button>
+          <button id="saveBtn" class="btn btn-primary" type="submit">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Модальное окно просмотра задачи (с фото решения) -->
+  <div id="detailModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <div class="detail-title-wrap">
+          <h2 id="detailTitle">Задача</h2>
+          <span id="detailStatus" class="status-badge"></span>
+        </div>
+        <div class="detail-header-actions">
+          <button id="detailEditBtn" class="btn btn-ghost btn-sm" type="button">✏️ Изменить</button>
+          <button id="closeDetailBtn" class="icon-btn" type="button" aria-label="Закрыть">✕</button>
+        </div>
+      </div>
+      <div id="detailMeta" class="card-meta"></div>
+      <div id="detailBody" class="card-body"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,259 @@
+/**
+ * Хранилище: IndexedDB (локально в браузере) + синхронизация с Google Drive (appDataFolder)
+ * и сжатие фото тетради перед сохранением.
+ */
+
+const DB_NAME = "ege_tracker_db";
+const DB_VERSION = 1;
+const DRIVE_DB_FILENAME = "ege_tracker_data.json";
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+
+function openLocalDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("meta")) {
+        db.createObjectStore("meta");
+      }
+      if (!db.objectStoreNames.contains("images")) {
+        db.createObjectStore("images");
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGet(storeName, key) {
+  const db = await openLocalDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, "readonly");
+    const req = tx.objectStore(storeName).get(key);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbSet(storeName, key, value) {
+  const db = await openLocalDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, "readwrite");
+    const req = tx.objectStore(storeName).put(value, key);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function loadLocalData() {
+  const data = await idbGet("meta", "db");
+  if (data && typeof data === "object") {
+    return {
+      problems: Array.isArray(data.problems) ? data.problems : [],
+      streak_days: Array.isArray(data.streak_days) ? data.streak_days : [],
+      updated_at: data.updated_at || "",
+    };
+  }
+  return { problems: [], streak_days: [], updated_at: "" };
+}
+
+export async function saveLocalData(payload) {
+  const clean = {
+    problems: Array.isArray(payload.problems) ? payload.problems : [],
+    streak_days: Array.isArray(payload.streak_days) ? payload.streak_days : [],
+    updated_at: payload.updated_at || new Date().toISOString(),
+  };
+  await idbSet("meta", "db", clean);
+  return clean;
+}
+
+export async function compressImageBlob(file, maxWidth = 1600, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (width > maxWidth) {
+        height = Math.round((height * maxWidth) / width);
+        width = maxWidth;
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("Не удалось сжать изображение."));
+        },
+        "image/jpeg",
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Не удалось прочитать изображение."));
+    };
+    img.src = url;
+  });
+}
+
+export async function saveLocalImage(id, blob) {
+  await idbSet("images", id, blob);
+}
+
+export async function getLocalImageBlob(id) {
+  return await idbGet("images", id);
+}
+
+// --- Google Drive (appDataFolder) ---
+
+let accessToken = "";
+let tokenClient = null;
+let driveDbFileId = null;
+
+export function isDriveConnected() {
+  return Boolean(accessToken);
+}
+
+export function getSavedClientId() {
+  const fromConfig = String(window.APP_CONFIG?.GOOGLE_CLIENT_ID || "").trim();
+  if (fromConfig) return fromConfig;
+  return String(localStorage.getItem("ege_google_client_id") || "").trim();
+}
+
+export function setSavedClientId(clientId) {
+  localStorage.setItem("ege_google_client_id", String(clientId || "").trim());
+}
+
+export function signInWithGoogle(clientId) {
+  return new Promise((resolve, reject) => {
+    if (!window.google?.accounts?.oauth2) {
+      reject(new Error("Google Identity Services ещё не загрузился. Проверь интернет и обнови страницу."));
+      return;
+    }
+    if (!clientId) {
+      reject(new Error("Не указан Google OAuth Client ID."));
+      return;
+    }
+    tokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: DRIVE_SCOPE,
+      callback: (resp) => {
+        if (resp.error) {
+          reject(new Error(`Ошибка входа Google: ${resp.error}`));
+          return;
+        }
+        accessToken = resp.access_token || "";
+        resolve(accessToken);
+      },
+    });
+    tokenClient.requestAccessToken({ prompt: "" });
+  });
+}
+
+export function signOutGoogle() {
+  if (accessToken && window.google?.accounts?.oauth2) {
+    window.google.accounts.oauth2.revoke(accessToken, () => {});
+  }
+  accessToken = "";
+  driveDbFileId = null;
+}
+
+async function driveFetch(url, options = {}) {
+  if (!accessToken) throw new Error("Нет активного токена Google Drive.");
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      ...(options.headers || {}),
+    },
+  });
+  if (res.status === 401) {
+    accessToken = "";
+    throw new Error("Сессия Google истекла. Нажми «Войти через Google» ещё раз.");
+  }
+  if (!res.ok) {
+    const txt = await res.text().catch(() => "");
+    throw new Error(`Ошибка Google Drive (${res.status}): ${txt.slice(0, 200)}`);
+  }
+  return res;
+}
+
+async function findDriveDbFile() {
+  if (driveDbFileId) return driveDbFileId;
+  const q = encodeURIComponent(`name='${DRIVE_DB_FILENAME}' and trashed=false`);
+  const res = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,name,modifiedTime)`
+  );
+  const data = await res.json();
+  if (data.files && data.files.length > 0) {
+    driveDbFileId = data.files[0].id;
+    return driveDbFileId;
+  }
+  return null;
+}
+
+export async function pullFromDrive() {
+  const fileId = await findDriveDbFile();
+  if (!fileId) return null;
+  const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
+  const data = await res.json();
+  return {
+    problems: Array.isArray(data.problems) ? data.problems : [],
+    streak_days: Array.isArray(data.streak_days) ? data.streak_days : [],
+    updated_at: data.updated_at || "",
+  };
+}
+
+async function uploadMultipartToAppData(metadata, blob, existingFileId = null) {
+  const boundary = "ege_tracker_" + Math.random().toString(36).slice(2);
+  const metaPart = JSON.stringify(metadata);
+  const body = new Blob(
+    [
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
+      metaPart,
+      `\r\n--${boundary}\r\nContent-Type: ${blob.type || "application/octet-stream"}\r\n\r\n`,
+      blob,
+      `\r\n--${boundary}--`,
+    ],
+    { type: `multipart/related; boundary=${boundary}` }
+  );
+
+  const url = existingFileId
+    ? `https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=multipart`
+    : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`;
+
+  const res = await driveFetch(url, {
+    method: existingFileId ? "PATCH" : "POST",
+    body,
+  });
+  return await res.json();
+}
+
+export async function pushToDrive(dbPayload) {
+  const existingId = await findDriveDbFile();
+  const blob = new Blob([JSON.stringify(dbPayload)], { type: "application/json" });
+  const meta = existingId
+    ? { name: DRIVE_DB_FILENAME }
+    : { name: DRIVE_DB_FILENAME, parents: ["appDataFolder"] };
+  const result = await uploadMultipartToAppData(meta, blob, existingId);
+  driveDbFileId = result.id;
+  return result;
+}
+
+export async function uploadImageToDrive(filename, blob) {
+  const result = await uploadMultipartToAppData(
+    { name: filename, parents: ["appDataFolder"] },
+    blob,
+    null
+  );
+  return result.id;
+}
+
+export async function fetchImageFromDrive(fileId) {
+  const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
+  return await res.blob();
+}
