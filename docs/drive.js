@@ -6,7 +6,7 @@
 const DB_NAME = "ege_tracker_db";
 const DB_VERSION = 1;
 const DRIVE_DB_FILENAME = "ege_tracker_data.json";
-const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email";
 
 function openLocalDb() {
   return new Promise((resolve, reject) => {
@@ -113,9 +113,14 @@ export async function getLocalImageBlob(id) {
 let accessToken = "";
 let tokenClient = null;
 let driveDbFileId = null;
+let userEmail = "";
 
 export function isDriveConnected() {
   return Boolean(accessToken);
+}
+
+export function getConnectedEmail() {
+  return userEmail;
 }
 
 export function getSavedClientId() {
@@ -141,16 +146,27 @@ export function signInWithGoogle(clientId) {
     tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: DRIVE_SCOPE,
-      callback: (resp) => {
+      callback: async (resp) => {
         if (resp.error) {
           reject(new Error(`Ошибка входа Google: ${resp.error}`));
           return;
         }
         accessToken = resp.access_token || "";
+        try {
+          const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
+          if (infoRes.ok) {
+            const info = await infoRes.json();
+            userEmail = info.email || "";
+          }
+        } catch {
+          userEmail = "";
+        }
         resolve(accessToken);
       },
     });
-    tokenClient.requestAccessToken({ prompt: "" });
+    tokenClient.requestAccessToken({ prompt: "select_account" });
   });
 }
 
@@ -159,6 +175,7 @@ export function signOutGoogle() {
     window.google.accounts.oauth2.revoke(accessToken, () => {});
   }
   accessToken = "";
+  userEmail = "";
   driveDbFileId = null;
 }
 

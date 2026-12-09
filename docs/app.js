@@ -1,6 +1,7 @@
 import {
   compressImageBlob,
   fetchImageFromDrive,
+  getConnectedEmail,
   getLocalImageBlob,
   getSavedClientId,
   isDriveConnected,
@@ -210,7 +211,8 @@ function setSyncStatus(msg, show = true) {
 
 function updateDriveButton() {
   if (isDriveConnected()) {
-    els.googleAuthBtn.textContent = "☁️ Google Drive подключён";
+    const email = getConnectedEmail();
+    els.googleAuthBtn.textContent = email ? `☁️ ${email}` : "☁️ Google Drive подключён";
     els.googleAuthBtn.classList.add("connected");
   } else {
     els.googleAuthBtn.textContent = "☁️ Войти через Google";
