@@ -734,6 +734,142 @@ function renderProfileView() {
     daysLabels.appendChild(sp);
   });
 
+  const problemsByDate = new Map();
+  for (const p of allProblems) {
+    const d = p.solved_date || (p.created_at ? String(p.created_at).slice(0, 10) : "");
+    if (!d) continue;
+    if (!problemsByDate.has(d)) problemsByDate.set(d, []);
+    problemsByDate.get(d).push(p);
+  }
+
+  let tooltip = document.getElementById("contribTooltip");
+  if (!tooltip) {
+    tooltip = document.createElement("div");
+    tooltip.id = "contribTooltip";
+    tooltip.className = "contrib-tooltip hidden";
+    document.body.appendChild(tooltip);
+  }
+
+  const pluralTasks = (n) => {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${n} задача`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} задачи`;
+    return `${n} задач`;
+  };
+
+  const dayPanel = document.createElement("div");
+  dayPanel.className = "contrib-day-panel hidden";
+
+  function showDayProblems(iso, clickedEl) {
+    grid.querySelectorAll(".contrib-cell.selected").forEach((c) => c.classList.remove("selected"));
+    if (clickedEl) clickedEl.classList.add("selected");
+
+    const dayProblems = problemsByDate.get(iso) || [];
+    dayPanel.innerHTML = "";
+    dayPanel.classList.remove("hidden");
+
+    const header = document.createElement("div");
+    header.className = "contrib-day-header";
+    const h3 = document.createElement("h3");
+    h3.textContent = `Задачи за ${formatDateRu(iso)} (${dayProblems.length})`;
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "icon-btn";
+    closeBtn.textContent = "✕";
+    closeBtn.addEventListener("click", () => {
+      dayPanel.classList.add("hidden");
+      grid.querySelectorAll(".contrib-cell.selected").forEach((c) => c.classList.remove("selected"));
+    });
+    header.append(h3, closeBtn);
+    dayPanel.appendChild(header);
+
+    if (dayProblems.length === 0) {
+      const info = document.createElement("div");
+      info.style.color = "var(--text-muted)";
+      info.style.fontSize = "14px";
+      info.textContent = (state.db.streak_days || []).includes(iso)
+        ? "В этот день была продлена серия (заморозка стрика без добавления задачи)."
+        : "За этот день нет добавленных задач.";
+      dayPanel.appendChild(info);
+      return;
+    }
+
+    const listWrap = document.createElement("div");
+    listWrap.className = "problems-list";
+    for (const p of dayProblems) {
+      const card = document.createElement("article");
+      card.className = "problem-card";
+      card.addEventListener("click", (e) => {
+        if (e.target.closest("button, a")) return;
+        openDetailModal(p);
+      });
+
+      const top = document.createElement("div");
+      top.className = "card-top";
+      const titleRow = document.createElement("div");
+      titleRow.className = "card-title-row";
+
+      const numBadge = document.createElement("span");
+      numBadge.className = "task-num-badge";
+      numBadge.textContent = TASK_LABELS[p.task_number] || `№${p.task_number || 18}`;
+
+      const title = document.createElement("h3");
+      title.className = "card-title";
+      title.textContent = p.title;
+
+      const statusBadge = document.createElement("span");
+      statusBadge.className = `status-badge status-${p.status}`;
+      statusBadge.textContent = STATUS_LABELS[p.status] || p.status;
+      titleRow.append(numBadge, title, statusBadge);
+
+      const jumpBtn = document.createElement("button");
+      jumpBtn.type = "button";
+      jumpBtn.className = "btn btn-ghost btn-sm";
+      jumpBtn.textContent = `В раздел №${p.task_number || 18} →`;
+      jumpBtn.addEventListener("click", () => switchTask(Number(p.task_number || 18)));
+
+      top.append(titleRow, jumpBtn);
+
+      const meta = document.createElement("div");
+      meta.className = "card-meta";
+      for (const m of p.methods || ["Другое"]) {
+        const pill = document.createElement("span");
+        pill.className = "meta-item meta-method-pill";
+        pill.textContent = `🧭 ${m}`;
+        meta.appendChild(pill);
+      }
+      if ((p.solution_images || []).length > 0) {
+        const photoItem = document.createElement("span");
+        photoItem.className = "meta-item has-photo-badge";
+        photoItem.textContent = `🖼️ Фото решения (${p.solution_images.length})`;
+        meta.appendChild(photoItem);
+      }
+      card.append(top, meta);
+      if (p.answer) {
+        const body = document.createElement("div");
+        body.className = "card-body";
+        body.appendChild(createTextBlock("Ответ", p.answer, "answer"));
+        card.appendChild(body);
+      }
+      listWrap.appendChild(card);
+    }
+    dayPanel.appendChild(listWrap);
+
+    if (typeof window.renderMathInElement === "function") {
+      window.renderMathInElement(dayPanel, {
+        delimiters: [
+          { left: "$$", right: "$$", display: true },
+          { left: "$", right: "$", display: false },
+          { left: "\\(", right: "\\)", display: false },
+          { left: "\\[", right: "\\]", display: true },
+        ],
+        throwOnError: false,
+      });
+    }
+    dayPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
   const grid = document.createElement("div");
   grid.className = "contrib-grid";
   for (const cell of cells) {
@@ -742,8 +878,30 @@ function renderProfileView() {
     if (cell.count < 0) {
       el.style.opacity = "0";
     } else {
+      const dayCount = (problemsByDate.get(cell.iso) || []).length;
+      const shownCount = dayCount > 0 ? dayCount : cell.count;
       el.dataset.level = String(cell.level);
-      el.title = `${formatDateRu(cell.iso)}: решено / зачтено — ${cell.count}`;
+      if (shownCount > 0) el.dataset.clickable = "true";
+
+      el.addEventListener("mouseenter", (e) => {
+        tooltip.textContent =
+          dayCount > 0
+            ? `${formatDateRu(cell.iso)} — ${pluralTasks(dayCount)} (нажми, чтобы открыть)`
+            : cell.count > 0
+              ? `${formatDateRu(cell.iso)} — стрик продлён`
+              : `${formatDateRu(cell.iso)} — нет задач`;
+        tooltip.classList.remove("hidden");
+        tooltip.style.left = `${Math.min(window.innerWidth - 260, e.clientX + 12)}px`;
+        tooltip.style.top = `${e.clientY - 36}px`;
+      });
+      el.addEventListener("mousemove", (e) => {
+        tooltip.style.left = `${Math.min(window.innerWidth - 260, e.clientX + 12)}px`;
+        tooltip.style.top = `${e.clientY - 36}px`;
+      });
+      el.addEventListener("mouseleave", () => {
+        tooltip.classList.add("hidden");
+      });
+      el.addEventListener("click", () => showDayProblems(cell.iso, el));
     }
     grid.appendChild(el);
   }
@@ -754,7 +912,7 @@ function renderProfileView() {
   const legend = document.createElement("div");
   legend.className = "contrib-legend";
   legend.innerHTML = `
-    <span>Наведи на квадратик, чтобы увидеть дату и количество задач</span>
+    <span>Наведи на квадратик или нажми, чтобы открыть задачи за этот день</span>
     <span class="contrib-legend-scale">
       Меньше
       <span class="contrib-cell" data-level="0"></span>
@@ -767,10 +925,13 @@ function renderProfileView() {
   `;
 
   contribBox.append(cHeader, cScroll, legend);
-  main.appendChild(contribBox);
+  main.append(contribBox, dayPanel);
 
   layout.append(sidebar, main);
   els.profileView.appendChild(layout);
+  requestAnimationFrame(() => {
+    cScroll.scrollLeft = cScroll.scrollWidth;
+  });
 }
 
 function renderMethods(byMethod) {

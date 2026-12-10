@@ -1236,7 +1236,7 @@ math-field.math-field-box:focus-within {
 
 .contrib-scroll {
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding-bottom: 16px;
 }
 
 .contrib-months {
@@ -1348,4 +1348,51 @@ math-field.math-field-box:focus-within {
   place-items: center;
   background: var(--surface-2);
   font-size: 14px;
+}
+
+.contrib-cell[data-clickable="true"] {
+  cursor: pointer;
+}
+
+.contrib-cell[data-level]:hover,
+.contrib-cell.selected {
+  outline: 2px solid var(--text);
+  outline-offset: -1px;
+}
+
+.contrib-tooltip {
+  position: fixed;
+  z-index: 300;
+  pointer-events: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+}
+
+.contrib-day-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.contrib-day-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.contrib-day-header h3 {
+  margin: 0;
+  font-size: 16px;
 }
