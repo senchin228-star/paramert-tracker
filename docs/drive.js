@@ -177,16 +177,37 @@ export function signInWithGoogle(clientId) {
     tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: DRIVE_SCOPE,
+      include_granted_scopes: true,
       callback: async (resp) => {
         if (resp.error) {
           reject(new Error(`Ошибка входа Google: ${resp.error}`));
           return;
         }
-        accessToken = resp.access_token || "";
-        if (!accessToken) {
+        const token = resp.access_token || "";
+        if (!token) {
           reject(new Error("Не удалось получить токен Google."));
           return;
         }
+        const hasDrive =
+          typeof window.google.accounts.oauth2.hasGrantedAllScopes === "function"
+            ? window.google.accounts.oauth2.hasGrantedAllScopes(
+                resp,
+                "https://www.googleapis.com/auth/drive.appdata"
+              )
+            : String(resp.scope || "").includes("drive.appdata");
+
+        if (!hasDrive) {
+          accessToken = "";
+          clearGoogleSession();
+          reject(
+            new Error(
+              "Не выдано разрешение на Google Диск! Нажми «Войти через Google» ещё раз и поставь галочку «Выбрать все» (или доступ к Google Диску)."
+            )
+          );
+          return;
+        }
+
+        accessToken = token;
         try {
           const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -242,6 +263,14 @@ async function driveFetch(url, options = {}) {
   }
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
+    if (res.status === 403 && txt.toLowerCase().includes("insufficient")) {
+      accessToken = "";
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(EXP_KEY);
+      throw new Error(
+        "Нет доступа к Google Диску. Нажми «Войти через Google» заново и отметь галочку доступа к Google Диску."
+      );
+    }
     throw new Error(`Ошибка Google Drive (${res.status}): ${txt.slice(0, 200)}`);
   }
   return res;
