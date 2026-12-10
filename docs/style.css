@@ -1320,3 +1320,32 @@ math-field.math-field-box:focus-within {
     grid-template-columns: 1fr;
   }
 }
+
+.profile-header-btn {
+  padding: 5px 12px 5px 6px;
+  gap: 8px;
+}
+
+.profile-header-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.header-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
+
+.header-avatar-fallback {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  font-size: 14px;
+}

@@ -113,6 +113,9 @@ const els = {
   sectionTabs: document.querySelectorAll(".section-tab"),
   profileView: document.getElementById("profileView"),
   taskWorkspace: document.getElementById("taskWorkspace"),
+  profileBtn: document.getElementById("profileBtn"),
+  headerAvatarImg: document.getElementById("headerAvatarImg"),
+  headerAvatarFallback: document.getElementById("headerAvatarFallback"),
   googleAuthBtn: document.getElementById("googleAuthBtn"),
   driveSyncBar: document.getElementById("driveSyncBar"),
   themeToggle: document.getElementById("themeToggle"),
@@ -214,6 +217,17 @@ function setSyncStatus(msg, show = true) {
 }
 
 function updateDriveButton() {
+  const profile = getConnectedProfile();
+  if (profile.avatar && isDriveConnected()) {
+    els.headerAvatarImg.src = profile.avatar;
+    els.headerAvatarImg.classList.remove("hidden");
+    els.headerAvatarFallback.classList.add("hidden");
+  } else {
+    els.headerAvatarImg.src = "";
+    els.headerAvatarImg.classList.add("hidden");
+    els.headerAvatarFallback.classList.remove("hidden");
+  }
+
   if (isDriveConnected()) {
     const email = getConnectedEmail();
     els.googleAuthBtn.textContent = email ? `☁️ ${email}` : "☁️ Google Drive подключён";
@@ -384,7 +398,8 @@ function populateMethodSelect(selectEl, methods, includeAllOption = false) {
 function switchTask(taskOrProfile) {
   if (taskOrProfile === "profile") {
     state.activeTask = "profile";
-    els.sectionTabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.task === "profile"));
+    els.sectionTabs.forEach((tab) => tab.classList.remove("active"));
+    els.profileBtn.classList.add("active");
     els.logoBadge.textContent = "👤";
     els.pageTitle.textContent = "Профиль ученика";
     els.pageSubtitle.textContent = "Общий прогресс по всем заданиям 2 части, серия дней и график активности";
@@ -397,6 +412,7 @@ function switchTask(taskOrProfile) {
   const num = Number(taskOrProfile) || 18;
   state.activeTask = num;
   els.methodFilter.value = "";
+  els.profileBtn.classList.remove("active");
   els.sectionTabs.forEach((tab) => tab.classList.toggle("active", Number(tab.dataset.task) === num));
 
   els.profileView.classList.add("hidden");
@@ -1587,11 +1603,10 @@ els.clearMethodFilter.addEventListener("click", () => {
   renderAll();
 });
 
-els.sectionTabs.forEach((tab) =>
-  tab.addEventListener("click", () =>
-    switchTask(tab.dataset.task === "profile" ? "profile" : Number(tab.dataset.task))
-  )
-);
+els.profileBtn.addEventListener("click", () => {
+  switchTask(state.activeTask === "profile" ? 18 : "profile");
+});
+els.sectionTabs.forEach((tab) => tab.addEventListener("click", () => switchTask(Number(tab.dataset.task))));
 els.taskNumberInput.addEventListener("change", () => {
   const tNum = Number(els.taskNumberInput.value || 18);
   const valid = getMethodsForTask(tNum);
