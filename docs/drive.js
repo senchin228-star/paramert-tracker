@@ -6,7 +6,8 @@
 const DB_NAME = "ege_tracker_db";
 const DB_VERSION = 1;
 const DRIVE_DB_FILENAME = "ege_tracker_data.json";
-const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email";
+const DRIVE_SCOPE =
+  "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
 
 function openLocalDb() {
   return new Promise((resolve, reject) => {
@@ -114,15 +115,21 @@ let accessToken = "";
 let tokenClient = null;
 let driveDbFileId = null;
 let userEmail = "";
+let userName = "";
+let userAvatar = "";
 
 const TOKEN_KEY = "ege_google_token";
 const EXP_KEY = "ege_google_token_exp";
 const EMAIL_KEY = "ege_google_email";
+const NAME_KEY = "ege_google_name";
+const AVATAR_KEY = "ege_google_avatar";
 
 export function restoreGoogleSession() {
   const savedToken = localStorage.getItem(TOKEN_KEY) || "";
   const exp = Number(localStorage.getItem(EXP_KEY) || "0");
   const savedEmail = localStorage.getItem(EMAIL_KEY) || "";
+  userName = localStorage.getItem(NAME_KEY) || "";
+  userAvatar = localStorage.getItem(AVATAR_KEY) || "";
   if (savedToken && exp > Date.now()) {
     accessToken = savedToken;
     userEmail = savedEmail;
@@ -133,17 +140,21 @@ export function restoreGoogleSession() {
   return false;
 }
 
-function saveGoogleSession(token, expiresInSec, email) {
+function saveGoogleSession(token, expiresInSec, email, name, avatar) {
   const exp = Date.now() + Math.max(60, Number(expiresInSec || 3500) - 60) * 1000;
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(EXP_KEY, String(exp));
   if (email) localStorage.setItem(EMAIL_KEY, email);
+  if (name) localStorage.setItem(NAME_KEY, name);
+  if (avatar) localStorage.setItem(AVATAR_KEY, avatar);
 }
 
 function clearGoogleSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(EXP_KEY);
   localStorage.removeItem(EMAIL_KEY);
+  localStorage.removeItem(NAME_KEY);
+  localStorage.removeItem(AVATAR_KEY);
 }
 
 export function isDriveConnected() {
@@ -152,6 +163,10 @@ export function isDriveConnected() {
 
 export function getConnectedEmail() {
   return userEmail;
+}
+
+export function getConnectedProfile() {
+  return { email: userEmail, name: userName, avatar: userAvatar };
 }
 
 export function getSavedClientId() {
@@ -215,11 +230,13 @@ export function signInWithGoogle(clientId) {
           if (infoRes.ok) {
             const info = await infoRes.json();
             userEmail = info.email || "";
+            userName = info.name || "";
+            userAvatar = info.picture || "";
           }
         } catch {
           userEmail = "";
         }
-        saveGoogleSession(accessToken, resp.expires_in, userEmail);
+        saveGoogleSession(accessToken, resp.expires_in, userEmail, userName, userAvatar);
         resolve(accessToken);
       },
       error_callback: (err) => {

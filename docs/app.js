@@ -2,6 +2,7 @@ import {
   compressImageBlob,
   fetchImageFromDrive,
   getConnectedEmail,
+  getConnectedProfile,
   getLocalImageBlob,
   getSavedClientId,
   isDriveConnected,
@@ -110,6 +111,8 @@ const els = {
   pageTitle: document.getElementById("pageTitle"),
   pageSubtitle: document.getElementById("pageSubtitle"),
   sectionTabs: document.querySelectorAll(".section-tab"),
+  profileView: document.getElementById("profileView"),
+  taskWorkspace: document.getElementById("taskWorkspace"),
   googleAuthBtn: document.getElementById("googleAuthBtn"),
   driveSyncBar: document.getElementById("driveSyncBar"),
   themeToggle: document.getElementById("themeToggle"),
@@ -378,11 +381,26 @@ function populateMethodSelect(selectEl, methods, includeAllOption = false) {
   selectEl.value = methods.includes(current) ? current : includeAllOption ? "" : methods[0];
 }
 
-function switchTask(taskNum) {
-  const num = Number(taskNum) || 18;
+function switchTask(taskOrProfile) {
+  if (taskOrProfile === "profile") {
+    state.activeTask = "profile";
+    els.sectionTabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.task === "profile"));
+    els.logoBadge.textContent = "👤";
+    els.pageTitle.textContent = "Профиль ученика";
+    els.pageSubtitle.textContent = "Общий прогресс по всем заданиям 2 части, серия дней и график активности";
+    els.taskWorkspace.classList.add("hidden");
+    els.profileView.classList.remove("hidden");
+    renderProfileView();
+    return;
+  }
+
+  const num = Number(taskOrProfile) || 18;
   state.activeTask = num;
   els.methodFilter.value = "";
   els.sectionTabs.forEach((tab) => tab.classList.toggle("active", Number(tab.dataset.task) === num));
+
+  els.profileView.classList.add("hidden");
+  els.taskWorkspace.classList.remove("hidden");
 
   const meta = TASK_META[num] || TASK_META[18];
   els.logoBadge.textContent = meta.logo;
@@ -462,6 +480,10 @@ function getFilteredProblems() {
 }
 
 function renderAll() {
+  if (state.activeTask === "profile") {
+    renderProfileView();
+    return;
+  }
   const stats = computeStatsForTask(state.activeTask);
   els.statTotal.textContent = stats.total;
   els.statSolved.textContent = stats.solvedCount;
@@ -470,6 +492,269 @@ function renderAll() {
 
   renderMethods(stats.byMethod);
   renderProblems(stats.total, getFilteredProblems());
+}
+
+function renderProfileView() {
+  const allProblems = state.db.problems || [];
+  const profile = getConnectedProfile();
+  const displayName = profile.name || "Ученик ЕГЭ";
+  const displayHandle = profile.email || "Локальный профиль (войди через Google для синхронизации)";
+
+  // Подсчёт активности по датам (за последний год)
+  const countsByDate = new Map();
+  const activeDates = new Set(state.db.streak_days || []);
+  for (const d of activeDates) {
+    countsByDate.set(d, (countsByDate.get(d) || 0) + 1);
+  }
+  let totalSolvedAll = 0;
+  let hasPhotoCount = 0;
+  const uniqueMethods = new Set();
+  for (const p of allProblems) {
+    if (p.status === "solved" || p.status === "with_hint") {
+      totalSolvedAll++;
+      if (p.solved_date) {
+        activeDates.add(p.solved_date);
+        countsByDate.set(p.solved_date, (countsByDate.get(p.solved_date) || 0) + 1);
+      }
+    }
+    if ((p.solution_images || []).length > 0) hasPhotoCount++;
+    for (const m of p.methods || []) uniqueMethods.add(m);
+  }
+
+  const fmtDate = (d) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+
+  // Текущий стрик
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  let currentStreak = 0;
+  let chk = new Date(today);
+  if (!activeDates.has(fmtDate(chk))) chk.setDate(chk.getDate() - 1);
+  while (activeDates.has(fmtDate(chk))) {
+    currentStreak++;
+    chk.setDate(chk.getDate() - 1);
+  }
+
+  // Лучший стрик
+  const sortedDates = Array.from(activeDates).sort();
+  let bestStreak = 0;
+  let run = 0;
+  let prevTime = null;
+  for (const ds of sortedDates) {
+    const t = new Date(ds + "T00:00:00").getTime();
+    if (prevTime !== null && Math.round((t - prevTime) / 86400000) === 1) {
+      run++;
+    } else {
+      run = 1;
+    }
+    if (run > bestStreak) bestStreak = run;
+    prevTime = t;
+  }
+
+  const achievements = [
+    { icon: "🚀", label: "Первая задача", unlocked: allProblems.length >= 1 },
+    { icon: "🔥", label: "Стрик 7 дней", unlocked: bestStreak >= 7 },
+    { icon: "📐", label: "5 параметров", unlocked: allProblems.filter((p) => Number(p.task_number) === 18).length >= 5 },
+    { icon: "🏆", label: "10+ задач 2 части", unlocked: allProblems.length >= 10 },
+    { icon: "🧭", label: "3+ метода", unlocked: uniqueMethods.size >= 3 },
+    { icon: "📸", label: "Фото тетради", unlocked: hasPhotoCount >= 1 },
+  ];
+
+  // Построение 53-недельной сетки как на GitHub
+  const startSunday = new Date(today);
+  startSunday.setDate(today.getDate() - 52 * 7 - today.getDay());
+  const monthNames = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
+  const cells = [];
+  const monthLabels = [];
+  let lastMonth = -1;
+  let totalLastYear = 0;
+
+  for (let w = 0; w < 53; w++) {
+    const weekStart = new Date(startSunday);
+    weekStart.setDate(startSunday.getDate() + w * 7);
+    const m = weekStart.getMonth();
+    if (m !== lastMonth) {
+      monthLabels.push(monthNames[m]);
+      lastMonth = m;
+    } else {
+      monthLabels.push("");
+    }
+    for (let d = 0; d < 7; d++) {
+      const cur = new Date(weekStart);
+      cur.setDate(weekStart.getDate() + d);
+      const iso = fmtDate(cur);
+      const count = cur <= today ? countsByDate.get(iso) || 0 : -1;
+      if (count > 0) totalLastYear += count;
+      const level = count <= 0 ? 0 : count === 1 ? 1 : count === 2 ? 2 : count === 3 ? 3 : 4;
+      cells.push({ iso, count, level });
+    }
+  }
+
+  const taskOrder = [18, 13, 14, 15, 16, 17, 19];
+
+  els.profileView.innerHTML = "";
+  const layout = document.createElement("div");
+  layout.className = "profile-layout";
+
+  // Sidebar
+  const sidebar = document.createElement("aside");
+  sidebar.className = "profile-sidebar";
+
+  if (profile.avatar) {
+    const img = document.createElement("img");
+    img.className = "profile-avatar";
+    img.src = profile.avatar;
+    img.alt = displayName;
+    sidebar.appendChild(img);
+  } else {
+    const mono = document.createElement("div");
+    mono.className = "profile-avatar";
+    mono.textContent = displayName.slice(0, 1).toUpperCase();
+    sidebar.appendChild(mono);
+  }
+
+  const nameBlock = document.createElement("div");
+  const h2 = document.createElement("h2");
+  h2.className = "profile-name";
+  h2.textContent = displayName;
+  const handle = document.createElement("p");
+  handle.className = "profile-handle";
+  handle.textContent = displayHandle;
+  nameBlock.append(h2, handle);
+  sidebar.appendChild(nameBlock);
+
+  const statsBlock = document.createElement("div");
+  statsBlock.className = "profile-divider";
+  statsBlock.innerHTML = `
+    <div class="profile-section-title">Сводка</div>
+    <div style="display:flex; flex-direction:column; gap:6px; font-size:13.5px;">
+      <div>✅ Решено задач: <strong>${totalSolvedAll}</strong> (всего ${allProblems.length})</div>
+      <div>🔥 Текущая серия: <strong>${currentStreak} дн.</strong></div>
+      <div>🏅 Лучшая серия: <strong>${bestStreak} дн.</strong></div>
+    </div>
+  `;
+  sidebar.appendChild(statsBlock);
+
+  const achBlock = document.createElement("div");
+  achBlock.className = "profile-divider";
+  const achTitle = document.createElement("div");
+  achTitle.className = "profile-section-title";
+  achTitle.textContent = "Достижения";
+  const achGrid = document.createElement("div");
+  achGrid.className = "achievements-grid";
+  for (const a of achievements) {
+    const b = document.createElement("span");
+    b.className = "achievement-badge " + (a.unlocked ? "unlocked" : "locked");
+    b.textContent = `${a.icon} ${a.label}`;
+    achGrid.appendChild(b);
+  }
+  achBlock.append(achTitle, achGrid);
+  sidebar.appendChild(achBlock);
+
+  // Main column
+  const main = document.createElement("div");
+  main.className = "profile-main";
+
+  const pinnedTitle = document.createElement("div");
+  pinnedTitle.className = "profile-section-title";
+  pinnedTitle.textContent = "Прогресс по заданиям 2 части";
+  main.appendChild(pinnedTitle);
+
+  const pinnedGrid = document.createElement("div");
+  pinnedGrid.className = "pinned-grid";
+  for (const tNum of taskOrder) {
+    const meta = TASK_META[tNum];
+    const list = allProblems.filter((p) => Number(p.task_number || 18) === tNum);
+    const solved = list.filter((p) => p.status === "solved").length;
+
+    const card = document.createElement("div");
+    card.className = "pinned-card";
+    card.addEventListener("click", () => switchTask(tNum));
+    card.innerHTML = `
+      <div class="pinned-top">
+        <span class="pinned-title">${TASK_LABELS[tNum]}</span>
+        <span class="pinned-tag">ЕГЭ №${tNum}</span>
+      </div>
+      <div class="pinned-desc">${meta.subtitle}</div>
+      <div class="pinned-stats">
+        <span>📚 Всего: <strong>${list.length}</strong></span>
+        <span>✅ Решено сам: <strong>${solved}</strong></span>
+      </div>
+    `;
+    pinnedGrid.appendChild(card);
+  }
+  main.appendChild(pinnedGrid);
+
+  // Contribution graph
+  const contribBox = document.createElement("div");
+  contribBox.className = "contrib-box";
+  const cHeader = document.createElement("div");
+  cHeader.className = "contrib-header";
+  cHeader.innerHTML = `<h3>${totalLastYear} активностей за последний год</h3>`;
+
+  const cScroll = document.createElement("div");
+  cScroll.className = "contrib-scroll";
+
+  const monthsRow = document.createElement("div");
+  monthsRow.className = "contrib-months";
+  for (const ml of monthLabels) {
+    const sp = document.createElement("span");
+    sp.textContent = ml;
+    monthsRow.appendChild(sp);
+  }
+
+  const cBody = document.createElement("div");
+  cBody.className = "contrib-body";
+
+  const daysLabels = document.createElement("div");
+  daysLabels.className = "contrib-days-labels";
+  ["", "Пн", "", "Ср", "", "Пт", ""].forEach((lbl) => {
+    const sp = document.createElement("span");
+    sp.textContent = lbl;
+    daysLabels.appendChild(sp);
+  });
+
+  const grid = document.createElement("div");
+  grid.className = "contrib-grid";
+  for (const cell of cells) {
+    const el = document.createElement("div");
+    el.className = "contrib-cell";
+    if (cell.count < 0) {
+      el.style.opacity = "0";
+    } else {
+      el.dataset.level = String(cell.level);
+      el.title = `${formatDateRu(cell.iso)}: решено / зачтено — ${cell.count}`;
+    }
+    grid.appendChild(el);
+  }
+
+  cBody.append(daysLabels, grid);
+  cScroll.append(monthsRow, cBody);
+
+  const legend = document.createElement("div");
+  legend.className = "contrib-legend";
+  legend.innerHTML = `
+    <span>Наведи на квадратик, чтобы увидеть дату и количество задач</span>
+    <span class="contrib-legend-scale">
+      Меньше
+      <span class="contrib-cell" data-level="0"></span>
+      <span class="contrib-cell" data-level="1"></span>
+      <span class="contrib-cell" data-level="2"></span>
+      <span class="contrib-cell" data-level="3"></span>
+      <span class="contrib-cell" data-level="4"></span>
+      Больше
+    </span>
+  `;
+
+  contribBox.append(cHeader, cScroll, legend);
+  main.appendChild(contribBox);
+
+  layout.append(sidebar, main);
+  els.profileView.appendChild(layout);
 }
 
 function renderMethods(byMethod) {
@@ -874,7 +1159,7 @@ function openModal(problem = null) {
     setSolutionPreviews(problem.solution_images || []);
   } else {
     state.editingId = null;
-    const defaultTask = state.activeTask;
+    const defaultTask = state.activeTask === "profile" ? 18 : Number(state.activeTask || 18);
     els.modalTitle.textContent = `Новая задача (${TASK_LABELS[defaultTask] || `№${defaultTask}`})`;
     els.problemForm.reset();
     setConditionImagePreview("");
@@ -1302,7 +1587,11 @@ els.clearMethodFilter.addEventListener("click", () => {
   renderAll();
 });
 
-els.sectionTabs.forEach((tab) => tab.addEventListener("click", () => switchTask(Number(tab.dataset.task))));
+els.sectionTabs.forEach((tab) =>
+  tab.addEventListener("click", () =>
+    switchTask(tab.dataset.task === "profile" ? "profile" : Number(tab.dataset.task))
+  )
+);
 els.taskNumberInput.addEventListener("change", () => {
   const tNum = Number(els.taskNumberInput.value || 18);
   const valid = getMethodsForTask(tNum);
